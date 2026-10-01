@@ -21,13 +21,8 @@ st.set_page_config(
 # CARREGAMENTO E CACHE DA BASE CID-10
 # ---------------------------------------------------------
 @st.cache_data
-import os
-import pandas as pd
-import streamlit as st
-
-
-@st.cache_data
 def carregar_biblioteca_cid10():
+  # ... resto do código:
   # Procura os ficheiros no diretório (suporta maiúsculas/minúsculas)
   ficheiros_diretorio = os.listdir(".")
 
