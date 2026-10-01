@@ -22,261 +22,52 @@ st.set_page_config(
 # ---------------------------------------------------------
 @st.cache_data
 def carregar_biblioteca_cid10():
-  # ... resto do código:
-  # Procura os ficheiros no diretório (suporta maiúsculas/minúsculas)
-  ficheiros_diretorio = os.listdir(".")
-
-  cat_file = next(
-      (
-          f
-          for f in ficheiros_diretorio
-          if f.lower() == "cid-10-categorias.csv"
-      ),
-      None,
-  )
-  sub_file = next(
-      (
-          f
-          for f in ficheiros_diretorio
-          if f.lower() == "cid-10-subcategorias.csv"
-      ),
-      None,
-  )
-
-  if not cat_file or not sub_file:
-    st.error("⚠️ Ficheiros CSV não foram localizados na pasta da aplicação.")
-    return pd.DataFrame(columns=["label"])
-
-  # Lista expandida de encodings e delimitadores comuns no Brasil/DATASUS
-  encodings = ["latin1", "iso-8859-1", "utf-8", "cp1252", "utf-8-sig"]
-  separadores = [";", ",", "\t"]
-
-  ultimo_erro = ""
-
-  for enc in encodings:
-    for sep in separadores:
+  for encoding in ["latin1", "utf-8", "iso-8859-1"]:
+    for sep in [";", ","]:
       try:
-        # Tenta carregar as duas tabelas
         df_cat = pd.read_csv(
-            cat_file,
-            sep=sep,
-            encoding=enc,
-            dtype=str,
-            on_bad_lines="skip",
-            engine="python",
+            "CID-10-CATEGORIAS.CSV", sep=sep, encoding=encoding, dtype=str
         )
         df_sub = pd.read_csv(
-            sub_file,
-            sep=sep,
-            encoding=enc,
-            dtype=str,
-            on_bad_lines="skip",
-            engine="python",
+            "CID-10-SUBCATEGORIAS.CSV", sep=sep, encoding=encoding, dtype=str
         )
 
-        # Normaliza nomes das colunas
-        df_cat.columns = [
-            str(c).strip().lower().replace('"', "").replace("'", "")
-            for c in df_cat.columns
-        ]
-        df_sub.columns = [
-            str(c).strip().lower().replace('"', "").replace("'", "")
-            for c in df_sub.columns
-        ]
+        df_cat.columns = [c.strip().lower() for c in df_cat.columns]
+        df_sub.columns = [c.strip().lower() for c in df_sub.columns]
 
-        # Identifica colunas de código e descrição
-        col_cat_code = next(
-            (c for c in ["cat", "cd_categoria", "cod"] if c in df_cat.columns),
-            df_cat.columns[0],
-        )
-        col_cat_desc = next(
-            (
-                c
-                for c in ["descricao", "descricao_abreviada", "nome", "desc"]
-                if c in df_cat.columns
-            ),
-            df_cat.columns[1] if len(df_cat.columns) > 1 else df_cat.columns[0],
+        col_cat_code = "cat" if "cat" in df_cat.columns else df_cat.columns[0]
+        col_cat_desc = (
+            "descricao" if "descricao" in df_cat.columns else df_cat.columns[1]
         )
 
-        col_sub_code = next(
-            (
-                c
-                for c in ["subcat", "cd_subcat", "cod", "cat"]
-                if c in df_sub.columns
-            ),
-            df_sub.columns[0],
+        col_sub_code = (
+            "subcat" if "subcat" in df_sub.columns else df_sub.columns[0]
         )
-        col_sub_desc = next(
-            (
-                c
-                for c in ["descricao", "descricao_abreviada", "nome", "desc"]
-                if c in df_sub.columns
-            ),
-            df_sub.columns[1] if len(df_sub.columns) > 1 else df_sub.columns[0],
+        col_sub_desc = (
+            "descricao" if "descricao" in df_sub.columns else df_sub.columns[1]
         )
 
-        # Monta os rótulos
         df_cat["label"] = (
-            df_cat[col_cat_code].fillna("").astype(str)
+            df_cat[col_cat_code].astype(str)
             + " - "
-            + df_cat[col_cat_desc].fillna("").astype(str)
+            + df_cat[col_cat_desc].astype(str)
         )
         df_sub["label"] = (
-            df_sub[col_sub_code].fillna("").astype(str)
+            df_sub[col_sub_code].astype(str)
             + " - "
-            + df_sub[col_sub_desc].fillna("").astype(str)
+            + df_sub[col_sub_desc].astype(str)
         )
 
         df_todos = pd.concat(
             [df_sub[["label"]], df_cat[["label"]]], ignore_index=True
         ).drop_duplicates()
-
-        # Remove entradas vazias ou formatação incorreta
-        df_todos = df_todos[
-            df_todos["label"].str.strip() != "-"
-        ].reset_index(drop=True)
-
-        if not df_todos.empty:
-          return df_todos
-
-      except Exception as e:
-        ultimo_erro = str(e)
+        return df_todos
+      except Exception:
         continue
 
-  st.error(
-      f"⚠️ Falha ao processar a estrutura dos ficheiros CSV. Detalhe do erro:"
-      f" {ultimo_erro}"
-  )
-  return pd.DataFrame(columns=["label"])import os
-import pandas as pd
-import streamlit as st
-
-
-@st.cache_data
-def carregar_biblioteca_cid10():
-  # Procura os ficheiros no diretório (suporta maiúsculas/minúsculas)
-  ficheiros_diretorio = os.listdir(".")
-
-  cat_file = next(
-      (
-          f
-          for f in ficheiros_diretorio
-          if f.lower() == "cid-10-categorias.csv"
-      ),
-      None,
-  )
-  sub_file = next(
-      (
-          f
-          for f in ficheiros_diretorio
-          if f.lower() == "cid-10-subcategorias.csv"
-      ),
-      None,
-  )
-
-  if not cat_file or not sub_file:
-    st.error("⚠️ Ficheiros CSV não foram localizados na pasta da aplicação.")
-    return pd.DataFrame(columns=["label"])
-
-  # Lista expandida de encodings e delimitadores comuns no Brasil/DATASUS
-  encodings = ["latin1", "iso-8859-1", "utf-8", "cp1252", "utf-8-sig"]
-  separadores = [";", ",", "\t"]
-
-  ultimo_erro = ""
-
-  for enc in encodings:
-    for sep in separadores:
-      try:
-        # Tenta carregar as duas tabelas
-        df_cat = pd.read_csv(
-            cat_file,
-            sep=sep,
-            encoding=enc,
-            dtype=str,
-            on_bad_lines="skip",
-            engine="python",
-        )
-        df_sub = pd.read_csv(
-            sub_file,
-            sep=sep,
-            encoding=enc,
-            dtype=str,
-            on_bad_lines="skip",
-            engine="python",
-        )
-
-        # Normaliza nomes das colunas
-        df_cat.columns = [
-            str(c).strip().lower().replace('"', "").replace("'", "")
-            for c in df_cat.columns
-        ]
-        df_sub.columns = [
-            str(c).strip().lower().replace('"', "").replace("'", "")
-            for c in df_sub.columns
-        ]
-
-        # Identifica colunas de código e descrição
-        col_cat_code = next(
-            (c for c in ["cat", "cd_categoria", "cod"] if c in df_cat.columns),
-            df_cat.columns[0],
-        )
-        col_cat_desc = next(
-            (
-                c
-                for c in ["descricao", "descricao_abreviada", "nome", "desc"]
-                if c in df_cat.columns
-            ),
-            df_cat.columns[1] if len(df_cat.columns) > 1 else df_cat.columns[0],
-        )
-
-        col_sub_code = next(
-            (
-                c
-                for c in ["subcat", "cd_subcat", "cod", "cat"]
-                if c in df_sub.columns
-            ),
-            df_sub.columns[0],
-        )
-        col_sub_desc = next(
-            (
-                c
-                for c in ["descricao", "descricao_abreviada", "nome", "desc"]
-                if c in df_sub.columns
-            ),
-            df_sub.columns[1] if len(df_sub.columns) > 1 else df_sub.columns[0],
-        )
-
-        # Monta os rótulos
-        df_cat["label"] = (
-            df_cat[col_cat_code].fillna("").astype(str)
-            + " - "
-            + df_cat[col_cat_desc].fillna("").astype(str)
-        )
-        df_sub["label"] = (
-            df_sub[col_sub_code].fillna("").astype(str)
-            + " - "
-            + df_sub[col_sub_desc].fillna("").astype(str)
-        )
-
-        df_todos = pd.concat(
-            [df_sub[["label"]], df_cat[["label"]]], ignore_index=True
-        ).drop_duplicates()
-
-        # Remove entradas vazias ou formatação incorreta
-        df_todos = df_todos[
-            df_todos["label"].str.strip() != "-"
-        ].reset_index(drop=True)
-
-        if not df_todos.empty:
-          return df_todos
-
-      except Exception as e:
-        ultimo_erro = str(e)
-        continue
-
-  st.error(
-      f"⚠️ Falha ao processar a estrutura dos ficheiros CSV. Detalhe do erro:"
-      f" {ultimo_erro}"
+  st.warning(
+      "Não foi possível carregar automaticamente os arquivos"
+      " 'CID-10-CATEGORIAS.CSV' e 'CID-10-SUBCATEGORIAS.CSV'."
   )
   return pd.DataFrame(columns=["label"])
 
