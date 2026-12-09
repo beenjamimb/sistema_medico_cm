@@ -1,0 +1,241 @@
+"""Módulo de Descrições Cirúrgicas: banco de modelos + preenchimento do formulário."""
+
+import copy
+import hmac
+import io
+import json
+import os
+import re
+
+import requests
+import streamlit as st
+from docx import Document
+from docx.text.paragraph import Paragraph
+
+FORMULARIO = "modelo_descricao.docx"
+ARQUIVO_LOCAL = "modelos_cirurgicos.json"
+
+
+def segredo(chave):
+  try:
+    return st.secrets.get(chave, "")
+  except Exception:  # sem arquivo de segredos
+    return ""
+
+
+# ---------------- armazenamento ----------------
+def _supabase(metodo, params=None, corpo=None, prefer=None):
+  chave = segredo("supabase_key")
+  headers = {"apikey": chave}
+  if chave.startswith("eyJ"):  # chaves antigas (service_role) são JWT
+    headers["Authorization"] = f"Bearer {chave}"
+  if prefer:
+    headers["Prefer"] = prefer
+  r = requests.request(
+      metodo,
+      segredo("supabase_url").rstrip("/") + "/rest/v1/modelos",
+      headers=headers, params=params, json=corpo, timeout=15,
+  )
+  r.raise_for_status()
+  return r.json() if metodo == "GET" else None
+
+
+def usa_supabase():
+  return bool(segredo("supabase_url") and segredo("supabase_key"))
+
+
+def listar():
+  if usa_supabase():
+    linhas = _supabase("GET", params={"select": "*", "order": "nome"})
+    return {m["nome"]: m for m in linhas}
+  if os.path.exists(ARQUIVO_LOCAL):
+    with open(ARQUIVO_LOCAL, encoding="utf-8") as f:
+      return json.load(f)
+  return {}
+
+
+def _gravar_local(modelos):
+  with open(ARQUIVO_LOCAL, "w", encoding="utf-8") as f:
+    json.dump(modelos, f, ensure_ascii=False, indent=2)
+
+
+def salvar(modelo):
+  if usa_supabase():
+    _supabase("POST", params={"on_conflict": "nome"}, corpo=modelo,
+              prefer="resolution=merge-duplicates")
+  else:
+    modelos = listar()
+    modelos[modelo["nome"]] = modelo
+    _gravar_local(modelos)
+
+
+def excluir(nome):
+  if usa_supabase():
+    _supabase("DELETE", params={"nome": f"eq.{nome}"})
+  else:
+    modelos = listar()
+    modelos.pop(nome, None)
+    _gravar_local(modelos)
+
+
+# ---------------- documento ----------------
+def _acrescentar(paragrafo, texto):
+  """Escreve depois do rótulo, copiando a formatação dele."""
+  base = paragrafo.runs[-1] if paragrafo.runs else None
+  run = paragrafo.add_run(" " + texto)
+  if base is not None and base._r.rPr is not None:
+    run._r.insert(0, copy.deepcopy(base._r.rPr))
+  run.bold = False
+  run.font.name = "Arial"
+  run.font.size = 114300  # 9 pt
+
+
+def gerar_docx(campos, codigo, passos, sem_intercorrencias):
+  doc = Document(FORMULARIO)
+  tabela = doc.tables[0]
+
+  pendentes = list(campos)  # [(rótulo, valor)] na ordem do formulário
+  vistas = []
+  for linha in tabela.rows:
+    for celula in linha.cells:
+      if any(celula._tc is v for v in vistas):
+        continue  # célula mesclada já tratada
+      vistas.append(celula._tc)
+      for p in celula.paragraphs:
+        for i, (rotulo, valor) in enumerate(pendentes):
+          if p.text.strip().endswith(rotulo):
+            if valor:
+              _acrescentar(p, valor)
+            pendentes.pop(i)
+            break
+
+  corpo = next(
+      c for linha in tabela.rows for c in linha.cells if "CÓDIGO SUS" in c.text
+  )
+  paragrafos = corpo.paragraphs
+  i_codigo = next(i for i, p in enumerate(paragrafos) if "CÓDIGO SUS" in p.text)
+  if codigo:
+    _acrescentar(paragrafos[i_codigo], codigo)
+
+  # O item "1." vazio do formulário serve de molde para cada passo
+  molde = next(
+      p for p in paragrafos[i_codigo + 1:]
+      if p._p.pPr is not None and p._p.pPr.numPr is not None
+  )
+  for texto in passos:
+    novo = copy.deepcopy(molde._p)
+    molde._p.addprevious(novo)
+    p = Paragraph(novo, molde._parent)
+    run = p.add_run(texto)
+    run.font.name = "Arial"
+    run.font.size = 114300  # 9 pt
+  if passos:
+    molde._p.getparent().remove(molde._p)
+
+  if not sem_intercorrencias:
+    for p in corpo.paragraphs:
+      if "NÃO HOUVE INTERCORRÊNCIAS" in p.text:
+        p._p.getparent().remove(p._p)
+
+  bio = io.BytesIO()
+  doc.save(bio)
+  return bio.getvalue()
+
+
+# ---------------- tela ----------------
+def pagina():
+  st.header("✂️ Descrições Cirúrgicas")
+  if not usa_supabase():
+    st.warning(
+        "Banco de dados ainda não configurado: os modelos salvos agora são"
+        " temporários e podem ser perdidos."
+    )
+  try:
+    modelos = listar()
+  except Exception:
+    st.error("Não foi possível acessar o banco de modelos.")
+    modelos = {}
+
+  NOVO = "➕ Nova descrição"
+  escolha = st.selectbox("Modelo:", [NOVO] + sorted(modelos))
+  m = modelos.get(escolha, {})
+  k = escolha  # cada modelo tem seus próprios campos
+
+  procedimento = st.text_input(
+      "Procedimento realizado:", m.get("procedimento", ""), key=f"proc{k}"
+  ).strip().upper()
+  codigo = st.text_input("Código SUS:", m.get("codigo", ""), key=f"cod{k}").strip()
+  descricao = st.text_area(
+      "Tempos cirúrgicos (um passo por linha):",
+      m.get("descricao", ""), height=300, key=f"desc{k}",
+  )
+  # Remove numeração digitada, pois o formulário já numera
+  passos = [
+      re.sub(r"^\s*(\d+\s*[.)\-]\s+|[•\-]\s+)", "", l).strip()
+      for l in descricao.split("\n") if l.strip()
+  ]
+  sem_intercorrencias = st.checkbox(
+      "Não houve intercorrências durante o procedimento", value=True, key=f"int{k}"
+  )
+
+  st.subheader("Dados da cirurgia")
+  st.caption("Estes dados vão apenas para o documento e não são salvos no banco.")
+  rotulos = [
+      "NOME:", "DATA DE NASCIMENTO:", "PRONTUÁRIO:", "DATA DA CIRURGIA:",
+      "HORÁRIO DE INÍCIO:", "HORÁRIO DE TÉRMINO:", "PROCEDIMENTO PROGRAMADO:",
+      "PROCEDIMENTO REALIZADO:", "CIRURGIÃO:", "AUXILIAR:", "AUXILIAR:",
+      "INSTRUMENTADOR (A):", "CIRCULANTE:", "ENFERMEIRO:", "ANESTESISTA:",
+  ]
+  campos = []
+  for i, rotulo in enumerate(rotulos):
+    if rotulo == "PROCEDIMENTO REALIZADO:":
+      campos.append((rotulo, procedimento))
+      continue
+    titulo = rotulo.rstrip(":").capitalize()
+    if rotulo == "AUXILIAR:":
+      titulo += " 1" if i == 9 else " 2"
+    campos.append((rotulo, st.text_input(titulo, key=f"campo{i}").strip().upper()))
+
+  if st.button("📦 Gerar Descrição (.DOCX)", type="primary"):
+    if not os.path.exists(FORMULARIO):
+      st.error(f"Arquivo '{FORMULARIO}' não encontrado na pasta do app.")
+    elif not passos:
+      st.error("Escreva os tempos cirúrgicos.")
+    else:
+      st.download_button(
+          "📥 Baixar Descrição",
+          gerar_docx(campos, codigo, passos, sem_intercorrencias),
+          file_name="Descricao_Cirurgica.docx",
+          mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      )
+
+  with st.expander("🔒 Salvar, editar ou excluir modelo"):
+    st.caption("Não inclua nomes ou dados de pacientes no texto do modelo.")
+    nome = st.text_input(
+        "Nome do modelo:", "" if escolha == NOVO else escolha, key=f"nome{k}"
+    ).strip().upper()
+    senha = st.text_input("Senha:", type="password", key="senha_modelos_input")
+    c1, c2 = st.columns(2)
+    gravar = c1.button("💾 Salvar modelo", use_container_width=True)
+    apagar = c2.button(
+        "🗑️ Excluir modelo", use_container_width=True, disabled=escolha == NOVO
+    )
+    if gravar or apagar:
+      correta = str(segredo("senha_modelos"))
+      if not correta:
+        st.error("Defina 'senha_modelos' nos Secrets do Streamlit.")
+      elif not hmac.compare_digest(senha.encode(), correta.encode()):
+        st.error("Senha incorreta.")
+      elif gravar and not (nome and passos):
+        st.error("Preencha o nome do modelo e os tempos cirúrgicos.")
+      else:
+        try:
+          if gravar:
+            salvar({"nome": nome, "procedimento": procedimento,
+                    "codigo": codigo, "descricao": descricao})
+            st.success(f"Modelo '{nome}' salvo. Ele já aparece na lista.")
+          else:
+            excluir(escolha)
+            st.success(f"Modelo '{escolha}' excluído.")
+        except Exception:
+          st.error("Falha ao gravar no banco de modelos.")
