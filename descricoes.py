@@ -14,6 +14,10 @@ from docx.text.paragraph import Paragraph
 
 FORMULARIO = "modelo_descricao.docx"
 ARQUIVO_LOCAL = "modelos_cirurgicos.json"
+OBS_PADRAO = (
+    "PACIENTE ENCAMINHADO(A) PARA SALA DE RECUPERAÇÃO PÓS-ANESTÉSICA, APÓS A"
+    " LIBERAÇÃO PELA EQUIPE DE ANESTESIOLOGIA."
+)
 
 
 def segredo(chave):
@@ -90,7 +94,7 @@ def _acrescentar(paragrafo, texto):
   run.font.size = 114300  # 9 pt
 
 
-def gerar_docx(campos, codigo, passos, sem_intercorrencias):
+def gerar_docx(campos, codigo, passos, sem_intercorrencias, observacoes):
   doc = Document(FORMULARIO)
   tabela = doc.tables[0]
 
@@ -129,13 +133,41 @@ def gerar_docx(campos, codigo, passos, sem_intercorrencias):
     run = p.add_run(texto)
     run.font.name = "Arial"
     run.font.size = 114300  # 9 pt
+    # Passos sem espaçamento extra; letra menor em descrições longas
+    p.paragraph_format.space_before = p.paragraph_format.space_after = 0
+    p.paragraph_format.line_spacing = 1.0
+    if sum(len(x) // 95 + 1 for x in passos) > 18:
+      run.font.size = 95250  # 7,5 pt
+    elif len(passos) > 15:
+      run.font.size = 101600  # 8 pt
   if passos:
     molde._p.getparent().remove(molde._p)
+
+  # O item do encaminhamento serve de molde para as observações do modelo
+  molde_obs = next(p for p in corpo.paragraphs if "PACIENTE ENCAMINHADO" in p.text)
+  for texto in observacoes:
+    novo = copy.deepcopy(molde_obs._p)
+    molde_obs._p.addprevious(novo)
+    p = Paragraph(novo, molde_obs._parent)
+    formato = copy.deepcopy(p.runs[0]._r.rPr)
+    for filho in list(p._p):
+      if filho is not p._p.pPr:
+        p._p.remove(filho)
+    run = p.add_run(texto)
+    if formato is not None:
+      run._r.insert(0, formato)
+  molde_obs._p.getparent().remove(molde_obs._p)
 
   if not sem_intercorrencias:
     for p in corpo.paragraphs:
       if "NÃO HOUVE INTERCORRÊNCIAS" in p.text:
         p._p.getparent().remove(p._p)
+
+  # Retira linhas em branco do campo para o formulário caber em uma página
+  vazios = [p for p in corpo.paragraphs if not p.text.strip()]
+  for p in vazios[1:]:
+    if p._p.getnext() is not None:  # a célula precisa terminar em parágrafo
+      p._p.getparent().remove(p._p)
 
   bio = io.BytesIO()
   doc.save(bio)
@@ -178,6 +210,12 @@ def pagina():
       "Não houve intercorrências durante o procedimento", value=True, key=f"int{k}"
   )
 
+  obs_texto = st.text_area(
+      "Outras observações (uma por linha):",
+      m.get("observacoes") or OBS_PADRAO, key=f"obs{k}",
+  )
+  observacoes = [l.strip() for l in obs_texto.split("\n") if l.strip()]
+
   st.subheader("Dados da cirurgia")
   st.caption("Estes dados vão apenas para o documento e não são salvos no banco.")
   rotulos = [
@@ -204,7 +242,7 @@ def pagina():
     else:
       st.download_button(
           "📥 Baixar Descrição",
-          gerar_docx(campos, codigo, passos, sem_intercorrencias),
+          gerar_docx(campos, codigo, passos, sem_intercorrencias, observacoes),
           file_name="Descricao_Cirurgica.docx",
           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       )
@@ -232,7 +270,8 @@ def pagina():
         try:
           if gravar:
             salvar({"nome": nome, "procedimento": procedimento,
-                    "codigo": codigo, "descricao": descricao})
+                    "codigo": codigo, "descricao": descricao,
+                    "observacoes": obs_texto})
             st.success(f"Modelo '{nome}' salvo. Ele já aparece na lista.")
           else:
             excluir(escolha)
