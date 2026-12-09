@@ -29,7 +29,7 @@ def segredo(chave):
 
 # ---------------- armazenamento ----------------
 def _supabase(metodo, params=None, corpo=None, prefer=None):
-  chave = segredo("supabase_key")
+  chave = segredo("supabase_key").strip()
   headers = {"apikey": chave}
   if chave.startswith("eyJ"):  # chaves antigas (service_role) são JWT
     headers["Authorization"] = f"Bearer {chave}"
@@ -37,11 +37,26 @@ def _supabase(metodo, params=None, corpo=None, prefer=None):
     headers["Prefer"] = prefer
   r = requests.request(
       metodo,
-      segredo("supabase_url").rstrip("/") + "/rest/v1/modelos",
+      segredo("supabase_url").strip().rstrip("/").removesuffix("/rest/v1")
+      + "/rest/v1/modelos",
       headers=headers, params=params, json=corpo, timeout=15,
   )
   r.raise_for_status()
   return r.json() if metodo == "GET" else None
+
+
+def detalhe(erro):
+  """Texto do erro para diagnóstico, sem expor a chave."""
+  resposta = getattr(erro, "response", None)
+  if resposta is not None:
+    return f"Erro {resposta.status_code}: {resposta.text[:300]}"
+  texto = str(erro)
+  chave = segredo("supabase_key").strip()
+  if chave:
+    texto = texto.replace(chave, "***")
+  if type(erro).__name__ in ("InvalidHeader", "UnicodeEncodeError"):
+    texto = "a supabase_key contém caracteres inválidos; copie-a novamente."
+  return f"{type(erro).__name__}: {texto[:300]}"
 
 
 def usa_supabase():
@@ -184,8 +199,9 @@ def pagina():
     )
   try:
     modelos = listar()
-  except Exception:
+  except Exception as erro:
     st.error("Não foi possível acessar o banco de modelos.")
+    st.code(detalhe(erro))
     modelos = {}
 
   NOVO = "➕ Nova descrição"
@@ -276,5 +292,6 @@ def pagina():
           else:
             excluir(escolha)
             st.success(f"Modelo '{escolha}' excluído.")
-        except Exception:
+        except Exception as erro:
           st.error("Falha ao gravar no banco de modelos.")
+          st.code(detalhe(erro))
