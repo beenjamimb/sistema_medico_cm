@@ -145,13 +145,9 @@ def gerar_pdf(d, caminho=FORMULARIO):
   c.save()
   buf.seek(0)
 
-  modelo = PdfReader(caminho)
-  pagina = modelo.pages[0]
-  pagina.merge_page(PdfReader(buf).pages[0])
-  saida = PdfWriter()
-  saida.add_page(pagina)
-  for p in modelo.pages[1:]:  # verso, sem alterações
-    saida.add_page(p)
+  # A página precisa pertencer ao writer antes de receber o preenchimento
+  saida = PdfWriter(clone_from=caminho)
+  saida.pages[0].merge_page(PdfReader(buf).pages[0])
   bio = io.BytesIO()
   saida.write(bio)
   return bio.getvalue()
