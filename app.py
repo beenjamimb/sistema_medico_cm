@@ -5,6 +5,8 @@ import pandas as pd
 import streamlit as st
 
 import descricoes
+import hemocomponentes
+import histopatologico
 
 # Manipulação de DOCX
 from docx import Document
@@ -16,7 +18,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt
 
 st.set_page_config(
-    page_title="Emissor Médico Especializado", page_icon="🩺", layout="centered"
+    page_title="AILA", page_icon="🩺", layout="centered"
 )
 
 
@@ -309,13 +311,17 @@ if "pagina_atual" not in st.session_state:
 
 if st.session_state["pagina_atual"] == "menu":
   st.markdown(
-      "<h1 style='text-align: center;'>🩺 Sistema de Emissão de Documentos"
-      " Médicos</h1>",
+      "<div style='display: table; margin: 0 auto;'>"
+      "<div style='font-size: 4rem; font-weight: 700; line-height: 1.1;"
+      " letter-spacing: 0.15em;'>AILA</div>"
+      "<div style='text-align: right; font-style: italic; font-size: 0.95rem;"
+      " color: gray;'>auxiliar cirúrgica de papelada</div>"
+      "</div>",
       unsafe_allow_html=True,
   )
   st.markdown(
-      "<p style='text-align: center; color: gray;'>Selecione o módulo ou"
-      " funcionalidade desejada</p>",
+      "<p style='text-align: center; color: gray; margin-top: 1.5rem;'>"
+      "Selecione o módulo ou funcionalidade desejada</p>",
       unsafe_allow_html=True,
   )
   st.write("\n")
@@ -332,12 +338,9 @@ if st.session_state["pagina_atual"] == "menu":
     st.session_state["pagina_atual"] = "descricoes"
     st.rerun()
 
-  st.link_button(
-      "🩸 Requisição de Hemocomponentes (Beta)",
-      "https://www.hemopi.pi.gov.br/formularios/requisicao-hemopi/",
-      use_container_width=True,
-  )
-  st.caption("⚠️ Em desenvolvimento - imprimir e preencher a mão")
+  if st.button("🩸 Requisição de Hemocomponentes", use_container_width=True):
+    st.session_state["pagina_atual"] = "hemocomponentes"
+    st.rerun()
 
   for rotulo in [
       "📝 Termo de Consentimento Livre e Esclarecido - TCLE (em breve)",
@@ -449,9 +452,42 @@ elif st.session_state["pagina_atual"] == "cirurgia_geral":
     quadro_clinico = ""
     usa_antibiotico = "NÃO"
     antibiotico_nome_dias = ""
+    histo = {}
     if emitir_histo or emitir_antibio:
-      material_exame = st.text_input("Material coletado:").strip().upper()
-      quadro_clinico = st.text_area("Quadro clínico:").strip().upper()
+      material_exame = st.text_input(
+          "Material coletado (peça anatômica / tecido):"
+      ).strip().upper()
+      quadro_clinico = st.text_area(
+          "Quadro clínico (história clínica resumida):"
+      ).strip().upper()
+
+    if emitir_histo:
+      st.markdown("**Requisição de Histopatológico**")
+      c1, c2 = st.columns(2)
+      prontuario = c1.text_input("Nº do prontuário:").strip()
+      procedimento_histo = c2.text_input(
+          "Procedimento realizado:"
+      ).strip().upper()
+      c3, c4 = st.columns(2)
+      data_proc = c3.text_input("Data do procedimento (Ex: 03/12/2026):").strip()
+      hora_proc = c4.text_input("Horário (Ex: 14:30):").strip()
+      hipotese_histo = st.text_input("Hipótese diagnóstica:").strip().upper()
+      c5, c6 = st.columns(2)
+      local_histo = c5.text_input("Localização anatômica:").strip().upper()
+      lateralidade = c6.selectbox(
+          "Lateralidade:",
+          ["", "DIREITA", "ESQUERDA", "BILATERAL", "NÃO SE APLICA"],
+      )
+      histo = dict(
+          nome=nome, prontuario=prontuario, nascimento=data_nascimento,
+          mae=nome_mae, procedimento=procedimento_histo,
+          data_hora=" | ".join(x for x in (data_proc, hora_proc) if x),
+          historia=quadro_clinico, hipotese=hipotese_histo,
+          peca=material_exame, localizacao=local_histo,
+          lateralidade=lateralidade,
+      )
+
+    if emitir_histo or emitir_antibio:
 
       if emitir_antibio:
         col_ab1, col_ab2 = st.columns(2)
@@ -554,20 +590,6 @@ elif st.session_state["pagina_atual"] == "cirurgia_geral":
           )
           documentos_gerar.append(("RECEITUÁRIO COMUM", corpo_receita))
 
-        if emitir_histo:
-          corpo_histo = (
-              f"NOME DO PACIENTE: {nome}\n"
-              f"DATA DE NASCIMENTO: {data_nasc_txt}\n"
-              f"NOME DA MÃE OU PAI: {nome_mae_txt}\n\n"
-              f"MATERIAL: {material_exame}\n"
-              "ANÁLISE: Histopatológico\n"
-              f"QUADRO CLÍNICO: {quadro_clinico}\n\n\n\n"
-              "_____________________________\nAssinatura do médico"
-          )
-          documentos_gerar.append(
-              ("SOLICITAÇÃO DE HISTOPATOLÓGICO", corpo_histo)
-          )
-
         if emitir_antibio:
           corpo_antibio = (
               f"NOME DO PACIENTE: {nome}\n"
@@ -589,25 +611,35 @@ elif st.session_state["pagina_atual"] == "cirurgia_geral":
               ("SOLICITAÇÃO DE ANTIBIOGRAMA", corpo_antibio)
           )
 
-        arquivo = montar_docx(
-            documentos_gerar,
-            hoje_str,
-            (nome_medico_especial, nome, prescricao_especial)
-            if emitir_receita_especial
-            else None,
+        mime_docx = (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
-
         st.success("✨ Documentos gerados com sucesso!")
-        st.download_button(
-            label="📥 Baixar Documentos .DOCX",
-            data=arquivo,
-            file_name=(
-                f"Documentos_Cirurgia_Geral_{nome.lower().replace(' ', '_')}.docx"
-            ),
-            mime=(
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            ),
-        )
+        if documentos_gerar or emitir_receita_especial:
+          arquivo = montar_docx(
+              documentos_gerar,
+              hoje_str,
+              (nome_medico_especial, nome, prescricao_especial)
+              if emitir_receita_especial
+              else None,
+          )
+          st.download_button(
+              label="📥 Baixar Documentos .DOCX",
+              data=arquivo,
+              file_name=(
+                  f"Documentos_Cirurgia_Geral_{nome.lower().replace(' ', '_')}.docx"
+              ),
+              mime=mime_docx,
+          )
+        if emitir_histo:
+          st.download_button(
+              label="📥 Baixar Requisição de Histopatológico .DOCX",
+              data=histopatologico.gerar_docx(histo),
+              file_name=(
+                  f"Requisicao_Histopatologico_{nome.lower().replace(' ', '_')}.docx"
+              ),
+              mime=mime_docx,
+          )
 
 # ---------------------------------------------------------
 # ORTOPEDIA
@@ -958,3 +990,12 @@ elif st.session_state["pagina_atual"] == "descricoes":
     st.session_state["pagina_atual"] = "menu"
     st.rerun()
   descricoes.pagina()
+
+# ---------------------------------------------------------
+# HEMOCOMPONENTES
+# ---------------------------------------------------------
+elif st.session_state["pagina_atual"] == "hemocomponentes":
+  if st.button("⬅️ Voltar ao Menu Principal"):
+    st.session_state["pagina_atual"] = "menu"
+    st.rerun()
+  hemocomponentes.pagina()
