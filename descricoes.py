@@ -151,7 +151,10 @@ def gerar_docx(campos, codigo, passos, sem_intercorrencias, observacoes):
     # Passos sem espaçamento extra; letra menor em descrições longas
     p.paragraph_format.space_before = p.paragraph_format.space_after = 0
     p.paragraph_format.line_spacing = 1.0
-    if sum(len(x) // 95 + 1 for x in passos) > 18:
+    linhas = sum(len(x) // 95 + 1 for x in passos)
+    if linhas > 18:
+      run.font.size = 88900  # 7 pt
+    elif linhas > 16:
       run.font.size = 95250  # 7,5 pt
     elif len(passos) > 15:
       run.font.size = 101600  # 8 pt
@@ -183,6 +186,24 @@ def gerar_docx(campos, codigo, passos, sem_intercorrencias, observacoes):
   for p in vazios[1:]:
     if p._p.getnext() is not None:  # a célula precisa terminar em parágrafo
       p._p.getparent().remove(p._p)
+
+  # Parágrafos soltos depois da tabela podem empurrar uma página em branco:
+  # mantém só o último (o Word exige um) e o deixa mínimo.
+  from docx.shared import Pt
+  apos = []
+  no = tabela._tbl.getnext()
+  while no is not None:
+    if no.tag.endswith("}p"):
+      apos.append(Paragraph(no, doc))
+    no = no.getnext()
+  for p in apos[:-1]:
+    p._p.getparent().remove(p._p)
+  if apos:
+    f = apos[-1].paragraph_format
+    f.space_before = f.space_after = Pt(0)
+    f.line_spacing = Pt(1)
+    for r in apos[-1].runs:
+      r.font.size = Pt(1)
 
   bio = io.BytesIO()
   doc.save(bio)
