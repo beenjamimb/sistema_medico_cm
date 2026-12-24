@@ -9,6 +9,8 @@ import re
 
 import requests
 import streamlit as st
+
+import leitor
 from docx import Document
 from docx.text.paragraph import Paragraph
 
@@ -261,6 +263,12 @@ def pagina():
       "PROCEDIMENTO REALIZADO:", "CIRURGIÃO:", "AUXILIAR:", "AUXILIAR:",
       "INSTRUMENTADOR (A):", "CIRCULANTE:", "ENFERMEIRO:", "ANESTESISTA:",
   ]
+  ficha, v = leitor.carregar("descricao")
+  preenchidos = {
+      0: ficha.get("nome", ""),
+      1: ficha.get("nascimento", ""),
+      2: ficha.get("prontuario", ""),
+  }
   campos = []
   for i, rotulo in enumerate(rotulos):
     if rotulo == "PROCEDIMENTO REALIZADO:":
@@ -269,7 +277,9 @@ def pagina():
     titulo = rotulo.rstrip(":").capitalize()
     if rotulo == "AUXILIAR:":
       titulo += " 1" if i == 9 else " 2"
-    campos.append((rotulo, st.text_input(titulo, key=f"campo{i}").strip().upper()))
+    campos.append((rotulo, st.text_input(
+        titulo, preenchidos.get(i, ""), key=f"campo{i}_{v}"
+    ).strip().upper()))
 
   if st.button("📦 Gerar Descrição (.DOCX)", type="primary"):
     if not os.path.exists(FORMULARIO):
