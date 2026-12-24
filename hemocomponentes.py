@@ -6,6 +6,9 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import streamlit as st
+
+import leitor
+
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas
 
@@ -162,23 +165,41 @@ def pagina():
   )
 
   st.subheader("1. Paciente")
-  nome = st.text_input("Nome do paciente: *").strip().upper()
-  mae = st.text_input("Nome da mãe:").strip().upper()
+  ficha, v = leitor.carregar("hemo")
+  st.caption("A ficha de prescrição não traz CPF, endereço, peso nem diagnóstico.")
+  nome = st.text_input(
+      "Nome do paciente: *", ficha.get("nome", ""), key=f"h_nome_{v}"
+  ).strip().upper()
+  mae = st.text_input(
+      "Nome da mãe:", ficha.get("mae", ""), key=f"h_mae_{v}"
+  ).strip().upper()
   c1, c2, c3 = st.columns(3)
-  nascimento = c1.text_input("Data de nascimento * (Ex: 12/05/1985):").strip()
+  nascimento = c1.text_input(
+      "Data de nascimento * (Ex: 12/05/1985):", ficha.get("nascimento", ""),
+      key=f"h_nasc_{v}",
+  ).strip()
   data_nasc = ler_data(nascimento)
   idade = calcular_idade(data_nasc) if data_nasc else ""
   c2.text_input("Idade (automática):", value=idade, disabled=True)
-  sexo = c3.selectbox("Sexo: *", ["", "M", "F"])
+  sexo = c3.selectbox(
+      "Sexo: *", ["", "M", "F"],
+      index=["", "M", "F"].index(ficha.get("sexo", "")), key=f"h_sexo_{v}",
+  )
   c4, c5, c6 = st.columns(3)
   peso = c4.text_input("Peso (kg):").strip()
   cor = c5.text_input("Cor:", max_chars=8).strip().upper()
   cpf = c6.text_input("CPF: *").strip()
   c7, c8 = st.columns(2)
-  sus = c7.text_input("Nº do cartão do SUS:").strip()
-  prontuario = c8.text_input("Prontuário:").strip()
+  sus = c7.text_input(
+      "Nº do cartão do SUS:", ficha.get("sus", ""), key=f"h_sus_{v}"
+  ).strip()
+  prontuario = c8.text_input(
+      "Prontuário:", ficha.get("prontuario", ""), key=f"h_pront_{v}"
+  ).strip()
   endereco = st.text_input("Endereço (Rua, Nº, Bairro, CEP, Cidade/UF):").strip().upper()
-  leito = st.text_input("Leito:").strip().upper()
+  leito = st.text_input(
+      "Leito:", ficha.get("leito", ""), key=f"h_leito_{v}"
+  ).strip().upper()
 
   st.subheader("2. Indicação")
   indicacao = st.selectbox(
