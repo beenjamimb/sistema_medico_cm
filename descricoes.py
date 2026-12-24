@@ -28,7 +28,7 @@ def segredo(chave):
 
 
 # ---------------- armazenamento ----------------
-def _supabase(metodo, params=None, corpo=None, prefer=None):
+def _supabase(metodo, params=None, corpo=None, prefer=None, tabela="modelos"):
   chave = segredo("supabase_key").strip()
   headers = {"apikey": chave}
   if chave.startswith("eyJ"):  # chaves antigas (service_role) são JWT
@@ -38,7 +38,7 @@ def _supabase(metodo, params=None, corpo=None, prefer=None):
   r = requests.request(
       metodo,
       segredo("supabase_url").strip().rstrip("/").removesuffix("/rest/v1")
-      + "/rest/v1/modelos",
+      + f"/rest/v1/{tabela}",
       headers=headers, params=params, json=corpo, timeout=15,
   )
   r.raise_for_status()
