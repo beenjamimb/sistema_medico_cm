@@ -4,9 +4,8 @@ import hmac
 import json
 import os
 
+import requests
 import streamlit as st
-
-import descricoes
 
 ARQUIVO_LOCAL = "prescricoes_comuns.json"
 LARGURA = 60  # nº de caracteres de "nome ---- quantidade"
@@ -74,11 +73,49 @@ PADROES_ESPECIAIS = {
 }
 
 
+# ---------------- acesso ao banco (independente de outros módulos) ----------------
+def _segredo(chave):
+  try:
+    return st.secrets.get(chave, "")
+  except Exception:
+    return ""
+
+
+def _usa_supabase():
+  return bool(_segredo("supabase_url") and _segredo("supabase_key"))
+
+
+def _supabase(metodo, params=None, corpo=None, prefer=None):
+  chave = str(_segredo("supabase_key")).strip()
+  headers = {"apikey": chave}
+  if chave.startswith("eyJ"):
+    headers["Authorization"] = f"Bearer {chave}"
+  if prefer:
+    headers["Prefer"] = prefer
+  base = str(_segredo("supabase_url")).strip().rstrip("/").removesuffix("/rest/v1")
+  r = requests.request(
+      metodo, base + "/rest/v1/prescricoes",
+      headers=headers, params=params, json=corpo, timeout=15,
+  )
+  r.raise_for_status()
+  return r.json() if metodo == "GET" else None
+
+
+def _detalhe(erro):
+  resposta = getattr(erro, "response", None)
+  if resposta is not None:
+    return f"Erro {resposta.status_code}: {resposta.text[:300]}"
+  texto = str(erro)
+  chave = str(_segredo("supabase_key")).strip()
+  if chave:
+    texto = texto.replace(chave, "***")
+  return f"{type(erro).__name__}: {texto[:300]}"
+
+
 # ---------------- modelos cadastrados ----------------
 def _listar():
-  if descricoes.usa_supabase():
-    linhas = descricoes._supabase(
-        "GET", params={"select": "*", "order": "nome"}, tabela="prescricoes")
+  if _usa_supabase():
+    linhas = _supabase("GET", params={"select": "*", "order": "nome"})
     return {m["nome"]: m["texto"] for m in linhas}
   if os.path.exists(ARQUIVO_LOCAL):
     with open(ARQUIVO_LOCAL, encoding="utf-8") as f:
@@ -87,11 +124,11 @@ def _listar():
 
 
 def _salvar(nome, texto):
-  if descricoes.usa_supabase():
-    descricoes._supabase(
+  if _usa_supabase():
+    _supabase(
         "POST", params={"on_conflict": "nome"},
         corpo={"nome": nome, "texto": texto},
-        prefer="resolution=merge-duplicates", tabela="prescricoes")
+        prefer="resolution=merge-duplicates")
   else:
     todos = _listar()
     todos[nome] = texto
@@ -100,9 +137,8 @@ def _salvar(nome, texto):
 
 
 def _excluir(nome):
-  if descricoes.usa_supabase():
-    descricoes._supabase(
-        "DELETE", params={"nome": f"eq.{nome}"}, tabela="prescricoes")
+  if _usa_supabase():
+    _supabase("DELETE", params={"nome": f"eq.{nome}"})
   else:
     todos = _listar()
     todos.pop(nome, None)
@@ -117,7 +153,7 @@ def campo_comum(prefixo):
     salvos = _listar()
   except Exception as erro:
     st.error("Não foi possível acessar os modelos de prescrição salvos.")
-    st.code(descricoes.detalhe(erro))
+    st.code(_detalhe(erro))
     salvos = {}
   opcoes = {**PADROES_COMUNS, **{f"⭐ {n}": t for n, t in salvos.items()}}
   escolha = st.selectbox(
@@ -140,7 +176,7 @@ def campo_comum(prefixo):
                        use_container_width=True,
                        disabled=not escolha.startswith("⭐ "))
     if gravar or apagar:
-      correta = str(descricoes.segredo("senha_modelos"))
+      correta = str(_segredo("senha_modelos"))
       if not correta:
         st.error("Defina 'senha_modelos' nos Secrets do Streamlit.")
       elif not hmac.compare_digest(senha.encode(), correta.encode()):
@@ -159,7 +195,7 @@ def campo_comum(prefixo):
             st.success("Modelo excluído.")
         except Exception as erro:
           st.error("Falha ao gravar no banco de modelos.")
-          st.code(descricoes.detalhe(erro))
+          st.code(_detalhe(erro))
   return texto.strip()
 
 
