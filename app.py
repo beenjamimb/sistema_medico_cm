@@ -7,6 +7,7 @@ import streamlit as st
 import descricoes
 import hemocomponentes
 import histopatologico
+import leitor
 import prescricoes
 
 # Manipulação de DOCX
@@ -311,6 +312,9 @@ if "pagina_atual" not in st.session_state:
   st.session_state["pagina_atual"] = "menu"
 
 if st.session_state["pagina_atual"] == "menu":
+  # Ao voltar ao menu, descarta os dados lidos da ficha
+  st.session_state["ficha_dados"] = {}
+  st.session_state["ficha_id"] = None
   st.markdown(
       "<div style='display: table; margin: 0 auto;'>"
       "<div style='font-size: 4rem; font-weight: 700; line-height: 1.1;"
@@ -384,16 +388,26 @@ elif st.session_state["pagina_atual"] == "cirurgia_geral":
     st.write("---")
     st.subheader("2. Dados dos Documentos Selecionados")
 
-    nome = st.text_input("Nome do paciente:").strip().upper()
+    if emitir_histo:
+      ficha, v = leitor.carregar("cirurgia")
+    else:
+      ficha, v = {}, 0
+    nome = st.text_input(
+        "Nome do paciente:", ficha.get("nome", ""), key=f"cirurgia_nome_{v}"
+    ).strip().upper()
 
     if emitir_histo or emitir_antibio:
       col_id1, col_id2 = st.columns(2)
       with col_id1:
         data_nascimento = st.text_input(
-            "Data de nascimento (Ex: 12/05/1985):"
+            "Data de nascimento (Ex: 12/05/1985):",
+            ficha.get("nascimento", ""), key=f"cirurgia_nasc_{v}",
         ).strip()
       with col_id2:
-        nome_mae = st.text_input("Nome da mãe ou pai:").strip().upper()
+        nome_mae = st.text_input(
+            "Nome da mãe ou pai:", ficha.get("mae") or ficha.get("pai", ""),
+            key=f"cirurgia_mae_{v}",
+        ).strip().upper()
     else:
       data_nascimento = ""
       nome_mae = ""
@@ -460,7 +474,10 @@ elif st.session_state["pagina_atual"] == "cirurgia_geral":
     if emitir_histo:
       st.markdown("**Requisição de Histopatológico**")
       c1, c2 = st.columns(2)
-      prontuario = c1.text_input("Nº do prontuário:").strip()
+      prontuario = c1.text_input(
+          "Nº do prontuário:", ficha.get("prontuario", ""),
+          key=f"cirurgia_pront_{v}",
+      ).strip()
       procedimento_histo = c2.text_input(
           "Procedimento realizado:"
       ).strip().upper()
@@ -680,16 +697,23 @@ elif st.session_state["pagina_atual"] == "ortopedia":
     st.write("---")
     st.subheader("2. Dados dos Documentos Selecionados")
 
-    nome = st.text_input("Nome do paciente:").strip().upper()
+    ficha, v = {}, 0
+    nome = st.text_input(
+        "Nome do paciente:", ficha.get("nome", ""), key=f"ortopedia_nome_{v}"
+    ).strip().upper()
 
     if emitir_antibio:
       col_id1, col_id2 = st.columns(2)
       with col_id1:
         data_nascimento = st.text_input(
-            "Data de nascimento (Ex: 12/05/1985):"
+            "Data de nascimento (Ex: 12/05/1985):",
+            ficha.get("nascimento", ""), key=f"ortopedia_nasc_{v}",
         ).strip()
       with col_id2:
-        nome_mae = st.text_input("Nome da mãe ou pai:").strip().upper()
+        nome_mae = st.text_input(
+            "Nome da mãe ou pai:", ficha.get("mae") or ficha.get("pai", ""),
+            key=f"ortopedia_mae_{v}",
+        ).strip().upper()
     else:
       data_nascimento = ""
       nome_mae = ""
