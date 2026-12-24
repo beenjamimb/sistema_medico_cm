@@ -7,6 +7,7 @@ import streamlit as st
 import descricoes
 import hemocomponentes
 import histopatologico
+import prescricoes
 
 # Manipulação de DOCX
 from docx import Document
@@ -433,9 +434,7 @@ elif st.session_state["pagina_atual"] == "cirurgia_geral":
 
     prescricao_comum = ""
     if emitir_receita:
-      prescricao_comum = st.text_area(
-          "Prescrição para Receituário Comum:", height=200
-      ).strip()
+      prescricao_comum = prescricoes.campo_comum("cirurgia")
 
     prescricao_especial = ""
     nome_medico_especial = ""
@@ -443,10 +442,7 @@ elif st.session_state["pagina_atual"] == "cirurgia_geral":
       nome_medico_especial = st.text_input(
           "Nome do médico (Identificação do Emitente):"
       ).strip().upper()
-      prescricao_especial = st.text_area(
-          "Prescrição para Receituário Especial (Ex: Medicação, dose, via e"
-          " posologia):"
-      ).strip()
+      prescricao_especial = prescricoes.campo_especial("cirurgia")
 
     material_exame = ""
     quadro_clinico = ""
@@ -732,9 +728,7 @@ elif st.session_state["pagina_atual"] == "ortopedia":
 
     prescricao_comum = ""
     if emitir_receita:
-      prescricao_comum = st.text_area(
-          "Prescrição para Receituário Comum:", height=200
-      ).strip()
+      prescricao_comum = prescricoes.campo_comum("ortopedia")
 
     prescricao_especial = ""
     nome_medico_especial = ""
@@ -742,10 +736,7 @@ elif st.session_state["pagina_atual"] == "ortopedia":
       nome_medico_especial = st.text_input(
           "Nome do médico (Identificação do Emitente):"
       ).strip().upper()
-      prescricao_especial = st.text_area(
-          "Prescrição para Receituário Especial (Ex: Medicação, dose, via e"
-          " posologia):"
-      ).strip()
+      prescricao_especial = prescricoes.campo_especial("ortopedia")
 
     region_rx = ""
     incidencias_rx = ""
